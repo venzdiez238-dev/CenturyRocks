@@ -1,14 +1,12 @@
 <?php
 // orders_Crud.php - WITH PAYMENT STATUS SYSTEM AND RECEIPT FEATURES
 ob_start();
-ini_set('display_errors', 0);
+ini_set('display_errors', 1);
 ini_set('log_errors', 1);
 ini_set('error_log', '../logs/php_errors.log');
 
 header('Content-Type: application/json; charset=utf-8');
 session_start();
-
-require '../Project/dbcon.php';
 
 function sendJsonResponse($data) {
     while (ob_get_level() > 0) ob_end_clean();
@@ -23,16 +21,35 @@ function sendJsonResponse($data) {
     exit;
 }
 
-if (!isset($_SESSION['user_id'])) {
-    sendJsonResponse(['ok' => false, 'error' => 'Unauthorized']);
+// Error handler
+set_error_handler(function($errno, $errstr, $errfile, $errline) {
+    error_log("Error [$errno]: $errstr in $errfile on line $errline");
+    sendJsonResponse(['ok' => false, 'error' => "PHP Error: $errstr"]);
+});
+
+// Shutdown handler to catch fatal errors
+register_shutdown_function(function() {
+    $error = error_get_last();
+    if ($error !== null && in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR])) {
+        error_log("Fatal Error: " . $error['message']);
+        sendJsonResponse(['ok' => false, 'error' => 'Fatal Error: ' . $error['message']]);
+    }
+});
+
+try {
+    require '../Project/dbcon.php';
+} catch (Exception $e) {
+    sendJsonResponse(['ok' => false, 'error' => 'Database connection failed: ' . $e->getMessage()]);
 }
 
-if (!$conn->set_charset('utf8mb4')) {
-    sendJsonResponse(['ok' => false, 'error' => 'Database charset error']);
+if (!isset($conn) || !$conn) {
+    sendJsonResponse(['ok' => false, 'error' => 'Database connection failed']);
 }
 
-$user_id = $_SESSION['user_id'];
-$action = $_POST['action'] ?? '';
+function sanitize_action($action) {
+    $action = trim(strtolower($action ?? ''));
+    return preg_replace('/[^a-z0-9_]/', '', $action);
+}
 
 function sanitize($data) {
     return htmlspecialchars(trim($data ?? ''), ENT_QUOTES, 'UTF-8');
@@ -45,6 +62,21 @@ function validateFloat($value) {
 function validateInt($value) {
     return filter_var($value, FILTER_VALIDATE_INT) !== false ? intval($value) : null;
 }
+
+if (!isset($_SESSION['user_id'])) {
+    sendJsonResponse(['ok' => false, 'error' => 'Unauthorized']);
+}
+
+try {
+    if (!$conn->set_charset('utf8mb4')) {
+        sendJsonResponse(['ok' => false, 'error' => 'Database charset error']);
+    }
+} catch (Exception $e) {
+    sendJsonResponse(['ok' => false, 'error' => 'Charset error: ' . $e->getMessage()]);
+}
+
+$user_id = $_SESSION['user_id'];
+$action = sanitize_action($_POST['action'] ?? '');
 
 function validateOrderDetails($details) {
     try {
@@ -74,6 +106,9 @@ function validateOrderDetails($details) {
 function deductStockForOrder($conn, $menu_id, $quantity, $user_id, $order_id, $menu_name) {
     // Get current stock ONLY - availability is checked in order.php frontend
     $stmt = $conn->prepare("SELECT current_stock FROM menu_items WHERE id = ? AND user_id = ?");
+    if ($stmt === false) {
+        throw new Exception("Prepare failed: " . $conn->error);
+    }
     $stmt->bind_param("ii", $menu_id, $user_id);
     $stmt->execute();
     $result = $stmt->get_result();
@@ -92,6 +127,9 @@ function deductStockForOrder($conn, $menu_id, $quantity, $user_id, $order_id, $m
     $availability = $new_stock > 0 ? 1 : 0;
     
     $update_stmt = $conn->prepare("UPDATE menu_items SET current_stock = ?, sold_quantity = sold_quantity + ?, availability = ?, last_stock_update = NOW() WHERE id = ? AND user_id = ?");
+    if ($update_stmt === false) {
+        throw new Exception("Prepare failed: " . $conn->error);
+    }
     $update_stmt->bind_param("iiiii", $new_stock, $quantity, $availability, $menu_id, $user_id);
     
     if (!$update_stmt->execute()) {
@@ -106,6 +144,9 @@ function deductStockForOrder($conn, $menu_id, $quantity, $user_id, $order_id, $m
 function restoreStockForOrder($conn, $menu_id, $quantity, $user_id, $order_id, $menu_name) {
     // Get current stock
     $stmt = $conn->prepare("SELECT current_stock FROM menu_items WHERE id = ? AND user_id = ?");
+    if ($stmt === false) {
+        throw new Exception("Prepare failed: " . $conn->error);
+    }
     $stmt->bind_param("ii", $menu_id, $user_id);
     $stmt->execute();
     $result = $stmt->get_result();
@@ -121,6 +162,9 @@ function restoreStockForOrder($conn, $menu_id, $quantity, $user_id, $order_id, $
     $availability = 1;
     
     $update_stmt = $conn->prepare("UPDATE menu_items SET current_stock = ?, sold_quantity = GREATEST(0, sold_quantity - ?), availability = ?, last_stock_update = NOW() WHERE id = ? AND user_id = ?");
+    if ($update_stmt === false) {
+        throw new Exception("Prepare failed: " . $conn->error);
+    }
     $update_stmt->bind_param("iiiii", $new_stock, $quantity, $availability, $menu_id, $user_id);
     
     if (!$update_stmt->execute()) {
@@ -139,6 +183,9 @@ function sendReceiptNotification($conn, $order_id, $user_id) {
             LEFT JOIN users u ON o.user_id = u.id 
             WHERE o.id = ? AND o.user_id = ?
         ");
+        if ($stmt === false) {
+            throw new Exception("Prepare failed: " . $conn->error);
+        }
         $stmt->bind_param("ii", $order_id, $user_id);
         $stmt->execute();
         $result = $stmt->get_result();
@@ -191,6 +238,10 @@ function sendReceiptNotification($conn, $order_id, $user_id) {
 
 // 🚀 MAIN ACTION HANDLER
 try {
+    if (empty($action)) {
+        sendJsonResponse(['ok' => false, 'error' => 'Action parameter is required']);
+    }
+    
     switch ($action) {
         case 'create':
             $order_date = sanitize($_POST['order_date']);
@@ -234,6 +285,9 @@ try {
                     
                     // Check stock availability
                     $menu_stmt = $conn->prepare("SELECT current_stock FROM menu_items WHERE id = ? AND user_id = ?");
+                    if ($menu_stmt === false) {
+                        throw new Exception("Prepare failed: " . $conn->error);
+                    }
                     $menu_stmt->bind_param("ii", $menu_id, $user_id);
                     $menu_stmt->execute();
                     $result = $menu_stmt->get_result();
@@ -253,7 +307,10 @@ try {
                     INSERT INTO orders (order_date, details, total, amount_paid, change_amount, user_id, payment_status, payment_method) 
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ");
-                $stmt->bind_param("ssdddiss", $order_date, $details, $total, $amount_paid, $change_amount, $user_id, $payment_status, $payment_method);
+                if ($stmt === false) {
+                    throw new Exception("Prepare failed: " . $conn->error);
+                }
+                $stmt->bind_param("ssdddiiss", $order_date, $details, $total, $amount_paid, $change_amount, $user_id, $payment_status, $payment_method);
                 
                 if (!$stmt->execute()) {
                     throw new Exception("Order creation failed: " . $stmt->error);
@@ -305,6 +362,9 @@ try {
                 WHERE user_id = ? 
                 ORDER BY order_date DESC, id DESC
             ");
+            if ($stmt === false) {
+                sendJsonResponse(['ok' => false, 'error' => 'Prepare failed: ' . $conn->error]);
+            }
             $stmt->bind_param("i", $user_id);
             $stmt->execute();
             $result = $stmt->get_result();
@@ -336,6 +396,9 @@ try {
                 WHERE user_id = ? 
                 ORDER BY menu_name
             ");
+            if ($stmt === false) {
+                sendJsonResponse(['ok' => false, 'error' => 'Prepare failed: ' . $conn->error]);
+            }
             $stmt->bind_param("i", $user_id);
             $stmt->execute();
             $result = $stmt->get_result();
@@ -373,6 +436,9 @@ try {
             try {
                 // Get current order details
                 $order_stmt = $conn->prepare("SELECT details, payment_status FROM orders WHERE id = ? AND user_id = ?");
+                if ($order_stmt === false) {
+                    throw new Exception("Prepare failed: " . $conn->error);
+                }
                 $order_stmt->bind_param("ii", $id, $user_id);
                 $order_stmt->execute();
                 $result = $order_stmt->get_result();
@@ -415,6 +481,9 @@ try {
                 
                 // Update payment status
                 $update_stmt = $conn->prepare("UPDATE orders SET payment_status = ? WHERE id = ? AND user_id = ?");
+                if ($update_stmt === false) {
+                    throw new Exception("Prepare failed: " . $conn->error);
+                }
                 $update_stmt->bind_param("sii", $payment_status, $id, $user_id);
                 
                 if (!$update_stmt->execute()) {
@@ -454,6 +523,9 @@ try {
             try {
                 // Get order details
                 $order_stmt = $conn->prepare("SELECT details FROM orders WHERE id = ? AND user_id = ?");
+                if ($order_stmt === false) {
+                    throw new Exception("Prepare failed: " . $conn->error);
+                }
                 $order_stmt->bind_param("ii", $id, $user_id);
                 $order_stmt->execute();
                 $result = $order_stmt->get_result();
@@ -481,6 +553,9 @@ try {
                 
                 // Delete order
                 $delete_stmt = $conn->prepare("DELETE FROM orders WHERE id = ? AND user_id = ?");
+                if ($delete_stmt === false) {
+                    throw new Exception("Prepare failed: " . $conn->error);
+                }
                 $delete_stmt->bind_param("ii", $id, $user_id);
                 
                 if (!$delete_stmt->execute()) {

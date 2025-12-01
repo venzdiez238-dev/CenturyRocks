@@ -647,11 +647,32 @@ let currentDateFilter = 'all';
 
 // Load menu items
 function loadMenu() {
-    fetch('../Api/menu_crud.php', {
+    fetch('../api/menu_crud.php', {
         method: 'POST', 
         body: new URLSearchParams({action: 'read'})
     })
-    .then(r => r.json())
+    .then(r => {
+        if (!r.ok) {
+            console.error('Server returned status:', r.status);
+            return r.text().then(text => {
+                console.error('Response text:', text);
+                throw new Error(`Server returned ${r.status}${text ? ': ' + text : ''}`);
+            });
+        }
+        return r.text().then(text => {
+            console.log('Menu raw response:', text);
+            if (!text || text.trim() === '') {
+                throw new Error('Empty response from server');
+            }
+            try {
+                return JSON.parse(text);
+            } catch (e) {
+                console.error('JSON parse error in loadMenu:', e);
+                console.error('Response was:', text);
+                throw new Error('Invalid JSON response from server: ' + e.message);
+            }
+        });
+    })
     .then(data => {
         if (data.error) {
             console.error('Error loading menu:', data.error);
@@ -978,11 +999,32 @@ function clearPayment() {
 
 // Order Management
 function loadOrders() {
-    fetch('../Api/orders_crud.php', {
+    fetch('../api/Orders_crud.php', {
         method: 'POST', 
         body: new URLSearchParams({action: 'read'})
     })
-    .then(r => r.json())
+    .then(r => {
+        if (!r.ok) {
+            console.error('Server returned status:', r.status);
+            return r.text().then(text => {
+                console.error('Response text:', text);
+                throw new Error(`Server returned ${r.status}${text ? ': ' + text : ''}`);
+            });
+        }
+        return r.text().then(text => {
+            console.log('Orders raw response:', text);
+            if (!text || text.trim() === '') {
+                throw new Error('Empty response from server');
+            }
+            try {
+                return JSON.parse(text);
+            } catch (e) {
+                console.error('JSON parse error in loadOrders:', e);
+                console.error('Response was:', text);
+                throw new Error('Invalid JSON response from server: ' + e.message);
+            }
+        });
+    })
     .then(data => {
         if (data.error) {
             console.error('Error loading orders:', data.error);
@@ -1056,7 +1098,7 @@ function displayOrdersTable(orders) {
 
 function updatePaymentStatus(orderId, newStatus) {
     if(confirm(`Change order #${orderId} status to ${newStatus.toUpperCase()}?`)) {
-        fetch('../Api/orders_crud.php', {
+        fetch('../api/Orders_crud.php', {
             method: 'POST', 
             body: new URLSearchParams({
                 action: 'update_payment_status',
@@ -1064,7 +1106,28 @@ function updatePaymentStatus(orderId, newStatus) {
                 payment_status: newStatus
             })
         })
-        .then(r => r.json())
+        .then(r => {
+            if (!r.ok) {
+                console.error('Server returned status:', r.status);
+                return r.text().then(text => {
+                    console.error('Response text:', text);
+                    throw new Error(`Server returned ${r.status}${text ? ': ' + text : ''}`);
+                });
+            }
+            return r.text().then(text => {
+                console.log('Update payment status response:', text);
+                if (!text || text.trim() === '') {
+                    throw new Error('Empty response from server');
+                }
+                try {
+                    return JSON.parse(text);
+                } catch (e) {
+                    console.error('JSON parse error:', e);
+                    console.error('Response was:', text);
+                    throw new Error('Invalid JSON response from server: ' + e.message);
+                }
+            });
+        })
         .then(result => {
             if(result.ok) {
                 alert(`✅ Order #${orderId} status updated to ${newStatus}`);
@@ -1077,7 +1140,8 @@ function updatePaymentStatus(orderId, newStatus) {
             }
         })
         .catch(error => {
-            alert('❌ Error updating order status');
+            console.error('Error updating order status:', error);
+            alert('❌ Error updating order status: ' + error.message);
         });
     }
 }
@@ -1153,11 +1217,32 @@ document.getElementById('orderForm').addEventListener('submit', e => {
         payment_method: paymentMethod
     });
     
-    fetch('../Api/orders_crud.php', {
+    fetch('../api/Orders_crud.php', {
         method: 'POST', 
         body: formData
     })
-    .then(r => r.json())
+    .then(r => {
+        if (!r.ok) {
+            console.error('Server returned status:', r.status);
+            return r.text().then(text => {
+                console.error('Response text:', text);
+                throw new Error(`Server returned ${r.status}${text ? ': ' + text : ''}`);
+            });
+        }
+        return r.text().then(text => {
+            console.log('Raw response:', text);
+            if (!text || text.trim() === '') {
+                throw new Error('Empty response from server');
+            }
+            try {
+                return JSON.parse(text);
+            } catch (e) {
+                console.error('JSON parse error:', e);
+                console.error('Response was:', text);
+                throw new Error('Invalid JSON response from server: ' + e.message);
+            }
+        });
+    })
     .then(res => {
         if(res.ok) {
             alert('✅ Order created successfully! Stock has been deducted.');
