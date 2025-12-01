@@ -1,0 +1,372 @@
+-- --------------------------------------------------------
+-- Database: `century_rocks`
+-- --------------------------------------------------------
+CREATE DATABASE IF NOT EXISTS `century_rocks`;
+USE `century_rocks`;
+
+-- --------------------------------------------------------
+-- Table: alert_history
+-- --------------------------------------------------------
+CREATE TABLE `alert_history` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `alert_id` int(11) NOT NULL,
+  `action_type` ENUM('created','resolved','updated','dismissed') NOT NULL,
+  `description` TEXT DEFAULT NULL,
+  `user_id` int(11) NOT NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `alert_history` VALUES
+(1,1,'created','Low stock alert generated automatically',2,'2025-10-22 17:45:01'),
+(2,2,'created','Low stock alert generated automatically',2,'2025-10-22 17:45:01'),
+(3,3,'created','Low stock alert generated automatically',2,'2025-10-22 17:45:01');
+
+-- --------------------------------------------------------
+-- Table: expiry_discard_log
+-- --------------------------------------------------------
+CREATE TABLE `expiry_discard_log` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `item_id` int(11) NOT NULL,
+  `item_name` varchar(255) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `discarded_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `reason` text DEFAULT NULL,
+  PRIMARY KEY (`id`)
+);
+
+-- --------------------------------------------------------
+-- Table: inventory
+-- --------------------------------------------------------
+CREATE TABLE `inventory` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `item_name` varchar(255) NOT NULL,
+  `category` varchar(100) DEFAULT NULL,
+  `food_category` varchar(100) NOT NULL,
+  `quantity` decimal(10,3) NOT NULL,
+  `unit` varchar(20) NOT NULL,
+  `cost` decimal(10,2) NOT NULL,
+  `selling_price` decimal(10,2) DEFAULT NULL,
+  `date_received` date NOT NULL,
+  `expiry_date` date NOT NULL,
+  `minimum_stock` decimal(10,3) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `inventory` VALUES
+(7,'FLOUR','Bakery','Bakery',13.000,'kg',60.00,78.00,'2025-10-22','2025-12-22',10.000,2,'2025-10-22 13:34:58'),
+(8,'COOKING OIL','Oils','Oils',4.000,'L',60.00,78.00,'2025-10-22','2025-12-22',10.000,2,'2025-10-22 13:35:25'),
+(9,'Chicken Breast','Proteins','Proteins',5.000,'kg',180.00,234.00,'2025-10-22','2025-12-12',10.000,2,'2025-10-22 13:35:59'),
+(10,'PORKCHOP','Proteins','Proteins',11.000,'kg',360.00,468.00,'2025-10-22','2025-12-12',10.000,2,'2025-10-22 14:02:06'),
+(11,'ONION','Vegetables','Vegetables',47.000,'kg',5.00,6.50,'2025-10-22','2025-12-12',10.000,2,'2025-10-22 14:02:49'),
+(12,'VINEGAR','Condiments','Condiments',18.000,'bottle',40.00,52.00,'2025-10-22','2025-12-12',10.000,2,'2025-10-22 14:03:46'),
+(14,'FISH SAUCE','Condiments','Condiments',18.000,'bottle',40.00,52.00,'2025-10-22','2025-12-12',10.000,2,'2025-10-22 14:07:42');
+
+-- --------------------------------------------------------
+-- Table: inventory_log
+-- --------------------------------------------------------
+CREATE TABLE `inventory_log` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `inventory_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `quantity` decimal(10,2) NOT NULL,
+  `unit` varchar(50) NOT NULL,
+  `action` enum('add','deduct','update') NOT NULL,
+  `reason` varchar(255) DEFAULT NULL,
+  `date` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+
+-- --------------------------------------------------------
+-- Table: low_stock_alerts
+-- --------------------------------------------------------
+CREATE TABLE `low_stock_alerts` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `item_id` int(11) NOT NULL,
+  `item_type` enum('inventory','menu') NOT NULL,
+  `item_name` varchar(255) NOT NULL,
+  `category` varchar(100) DEFAULT NULL,
+  `current_quantity` decimal(10,2) NOT NULL,
+  `minimum_quantity` decimal(10,2) NOT NULL,
+  `unit` varchar(50) DEFAULT NULL,
+  `alert_level` enum('critical','low','out_of_stock','expiring') NOT NULL,
+  `expiry_date` date DEFAULT NULL,
+  `related_menus` text DEFAULT NULL,
+  `is_resolved` tinyint(1) DEFAULT 0,
+  `resolved_at` timestamp NULL DEFAULT NULL,
+  `resolved_by` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `low_stock_alerts` VALUES
+(1,8,'inventory','COOKING OIL','Oils',4.00,10.00,'L','critical','2025-12-22','FRIEDCHICKEN, STEAK',0,NULL,NULL,'2025-10-22 17:45:01','2025-10-22 17:45:01'),
+(2,9,'inventory','Chicken Breast','Proteins',5.00,10.00,'kg','critical','2025-12-12','FRIEDCHICKEN',0,NULL,NULL,'2025-10-22 17:45:01','2025-10-22 17:45:01'),
+(3,10,'menu','STEAK','Proteins',0.00,5.00,'portions','out_of_stock',NULL,'STEAK',0,NULL,NULL,'2025-10-22 17:45:01','2025-10-22 17:45:01');
+
+-- --------------------------------------------------------
+-- Table: menu_items
+-- --------------------------------------------------------
+CREATE TABLE `menu_items` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `recipe_id` int(11) NOT NULL,
+  `menu_name` varchar(255) NOT NULL,
+  `category` varchar(100) NOT NULL,
+  `recipe_cost` decimal(10,2) NOT NULL,
+  `price` decimal(10,2) NOT NULL,
+  `description` text DEFAULT NULL,
+  `schedule_days` longtext NOT NULL,
+  `production_quantity` int(11) NOT NULL DEFAULT 1,
+  `production_unit` varchar(50) NOT NULL DEFAULT 'servings',
+  `total_cost` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `total_revenue` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `total_profit` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `initial_quantity` int(11) NOT NULL DEFAULT 0,
+  `current_stock` int(11) NOT NULL DEFAULT 0,
+  `sold_quantity` int(11) NOT NULL DEFAULT 0,
+  `sold_today` int(11) NOT NULL DEFAULT 0,
+  `availability` tinyint(1) NOT NULL DEFAULT 1,
+  `status` enum('active','inactive') NOT NULL DEFAULT 'active',
+  `date_created` datetime DEFAULT current_timestamp(),
+  `last_updated` datetime DEFAULT current_timestamp(),
+  `last_stock_update` datetime DEFAULT current_timestamp(),
+  `user_id` int(11) NOT NULL,
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `menu_items` VALUES
+(8,18,'FRIEDCHICKEN','Proteins',7770.00,30.00,NULL,'[\"monday\",\"tuesday\",\"wednesday\",\"thursday\",\"friday\",\"saturday\",\"sunday\"]',300,'servings',0.00,0.00,0.00,300,297,3,0,1,'active','2025-10-22 16:21:07','2025-10-22 22:45:26','2025-10-22 22:45:26',2),
+(10,19,'STEAK','Proteins',425.00,60.00,NULL,'[\"monday\",\"tuesday\",\"wednesday\",\"thursday\",\"friday\",\"saturday\",\"sunday\"]',10,'portions',0.00,0.00,0.00,10,0,15,0,0,'active','2025-10-22 17:11:01','2025-10-22 17:16:17','2025-10-22 17:16:17',2);
+
+-- --------------------------------------------------------
+-- Table: menu_stock_log
+-- --------------------------------------------------------
+CREATE TABLE `menu_stock_log` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `menu_item_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `action` enum('order_deduct','stock_update','manual_adjust') NOT NULL,
+  `quantity_change` int(11) NOT NULL,
+  `previous_stock` int(11) NOT NULL,
+  `new_stock` int(11) NOT NULL,
+  `reason` text DEFAULT NULL,
+  `order_id` int(11) DEFAULT NULL,
+  `action_date` datetime DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+
+-- --------------------------------------------------------
+-- Table: orders
+-- --------------------------------------------------------
+CREATE TABLE `orders` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `order_date` date NOT NULL,
+  `details` longtext NOT NULL,
+  `total` decimal(10,2) NOT NULL,
+  `status` enum('pending','completed','cancelled') DEFAULT 'completed',
+  `user_id` int(11) NOT NULL,
+  `date_created` datetime DEFAULT current_timestamp(),
+  `last_updated` datetime DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `orders` VALUES
+(23,'2025-10-23','[{\"menu_id\":\"10\",\"menu_name\":\"STEAK\",\"quantity\":10,\"price\":60}]',600.00,'completed',2,'2025-10-22 17:11:11','2025-10-22 17:11:11'),
+(24,'2025-10-23','[{\"menu_id\":\"10\",\"menu_name\":\"STEAK\",\"quantity\":5,\"price\":60}]',300.00,'completed',2,'2025-10-22 17:16:17','2025-10-22 17:16:17'),
+(25,'2025-10-23','[{\"menu_id\":\"8\",\"menu_name\":\"FRIEDCHICKEN\",\"quantity\":1,\"price\":30}]',30.00,'completed',2,'2025-10-22 22:45:20','2025-10-22 22:45:20'),
+(26,'2025-10-23','[{\"menu_id\":\"8\",\"menu_name\":\"FRIEDCHICKEN\",\"quantity\":1,\"price\":30}]',30.00,'completed',2,'2025-10-22 22:45:24','2025-10-22 22:45:24'),
+(27,'2025-10-23','[{\"menu_id\":\"8\",\"menu_name\":\"FRIEDCHICKEN\",\"quantity\":1,\"price\":30}]',30.00,'completed',2,'2025-10-22 22:45:26','2025-10-22 22:45:26');
+
+-- --------------------------------------------------------
+-- Table: order_log
+-- --------------------------------------------------------
+CREATE TABLE `order_log` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `order_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `action` enum('create','update','delete','status_change') NOT NULL,
+  `details` longtext NOT NULL,
+  `action_date` datetime DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+
+-- --------------------------------------------------------
+-- Table: recipes
+-- --------------------------------------------------------
+CREATE TABLE `recipes` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `user_id` int(11) DEFAULT NULL,
+  `recipe_name` varchar(255) NOT NULL,
+  `category` varchar(50) NOT NULL,
+  `cost` decimal(10,2) NOT NULL,
+  `selling_price` decimal(10,2) DEFAULT NULL,
+  `ingredients` longtext NOT NULL,
+  `date_created` datetime NOT NULL DEFAULT current_timestamp(),
+  `last_updated` datetime NOT NULL DEFAULT current_timestamp(),
+  `status` enum('active','inactive') DEFAULT 'active',
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `recipes` VALUES
+(18,2,'FRIEDCHICKEN','Proteins',7770.00,10101.00,'[...]','2025-10-22 16:20:14','2025-10-22 16:20:14','active'),
+(19,2,'STEAK','Proteins',425.00,552.50,'[...]','2025-10-22 17:10:29','2025-10-22 17:10:29','active'),
+(20,2,'CHICKEN CURRY','Proteins',2700.00,3510.00,'[...]','2025-10-22 17:22:38','2025-10-22 17:22:38','active');
+
+-- --------------------------------------------------------
+-- Table: recipe_history
+-- --------------------------------------------------------
+CREATE TABLE `recipe_history` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `recipe_id` int(11) DEFAULT NULL,
+  `recipe_name` varchar(255) NOT NULL,
+  `category` varchar(100) DEFAULT NULL,
+  `cost` decimal(10,2) DEFAULT 0.00,
+  `selling_price` decimal(10,2) DEFAULT 0.00,
+  `action` varchar(50) NOT NULL,
+  `action_date` timestamp NOT NULL DEFAULT current_timestamp(),
+  `status` varchar(20) DEFAULT 'completed',
+  PRIMARY KEY (`id`)
+);
+
+-- --------------------------------------------------------
+-- Table: recipe_log
+-- --------------------------------------------------------
+CREATE TABLE `recipe_log` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `recipe_id` int(11) NOT NULL,
+  `user_id` int(11) NOT NULL,
+  `recipe_name` varchar(255) NOT NULL,
+  `category` varchar(100) NOT NULL,
+  `cost` decimal(10,2) NOT NULL,
+  `selling_price` decimal(10,2) DEFAULT NULL,
+  `ingredients` text NOT NULL,
+  `action` enum('create','update','delete') NOT NULL,
+  `action_date` datetime DEFAULT current_timestamp(),
+  `status` enum('active','inactive') DEFAULT 'active',
+  PRIMARY KEY (`id`)
+);
+
+-- --------------------------------------------------------
+-- Table: sales
+-- --------------------------------------------------------
+CREATE TABLE `sales` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `sale_date` date NOT NULL,
+  `customer_type` varchar(50) NOT NULL,
+  `customer_name` varchar(255) DEFAULT NULL,
+  `customer_contact` varchar(255) DEFAULT NULL,
+  `items` text NOT NULL,
+  `total_amount` decimal(10,2) NOT NULL,
+  `payment_method` varchar(50) NOT NULL,
+  `amount_paid` decimal(10,2) NOT NULL,
+  `change_amount` decimal(10,2) NOT NULL,
+  `status` enum('completed','pending','cancelled') DEFAULT 'completed',
+  `notes` text DEFAULT NULL,
+  `user_id` int(11) NOT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+
+-- --------------------------------------------------------
+-- Table: staff
+-- --------------------------------------------------------
+CREATE TABLE `staff` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `staff_code` varchar(20) NOT NULL,
+  `full_name` varchar(100) NOT NULL,
+  `address` text NOT NULL,
+  `position` varchar(50) NOT NULL,
+  `daily_salary` decimal(10,2) NOT NULL,
+  `hire_date` date NOT NULL,
+  `status` enum('active','inactive') DEFAULT 'active',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `staff` VALUES
+(7,'STF646','Earl Venz Ivan Diez','Poblacion Sibonga Cebu City','Cleaner',400.00,'2025-10-23','active','2025-10-23 00:37:25','2025-10-23 00:37:25'),
+(8,'STF446','Jeannette Mae Flores','Taga manatad man guro ni','Head Chef',700.00,'2025-10-23','active','2025-10-23 00:38:15','2025-10-23 00:38:15'),
+(9,'STF921','Lyza Mae Toquero','qweqwe','Host',600.00,'2025-10-23','active','2025-10-23 00:38:44','2025-10-23 00:38:44'),
+(10,'STF944','Excequiel Canen','qweq','Head Chef',800.00,'2025-10-23','active','2025-10-23 00:39:06','2025-10-23 00:39:06'),
+(11,'STF965','Charity Mae Espantalleon','qwe','Server',700.00,'2025-10-23','active','2025-10-23 00:39:35','2025-10-23 00:39:35');
+
+-- --------------------------------------------------------
+-- Table: staff_attendance
+-- --------------------------------------------------------
+CREATE TABLE `staff_attendance` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `staff_id` int(11) NOT NULL,
+  `work_date` date NOT NULL,
+  `hours_worked` decimal(4,2) NOT NULL,
+  `overtime_hours` decimal(4,2) DEFAULT 0.00,
+  `daily_earnings` decimal(10,2) NOT NULL,
+  `notes` text DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `staff_attendance` VALUES
+(1,1,'2025-10-16',8.00,2.00,2250.00,NULL,'2025-10-16 17:05:09','2025-10-16 17:05:09'),
+(2,2,'2025-10-16',8.00,0.00,880.00,NULL,'2025-10-16 17:05:09','2025-10-16 17:05:09'),
+(3,3,'2025-10-16',8.00,1.00,1350.00,NULL,'2025-10-16 17:05:09','2025-10-16 17:05:09'),
+(4,4,'2025-10-16',8.00,0.00,980.00,NULL,'2025-10-16 17:05:09','2025-10-16 17:05:09'),
+(5,5,'2025-10-16',8.00,1.50,1300.00,NULL,'2025-10-16 17:05:09','2025-10-16 17:05:09');
+
+-- --------------------------------------------------------
+-- Table: staff_payments
+-- --------------------------------------------------------
+CREATE TABLE `staff_payments` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `staff_id` int(11) NOT NULL,
+  `payment_date` date NOT NULL,
+  `period_start` date NOT NULL,
+  `period_end` date NOT NULL,
+  `total_hours` decimal(8,2) DEFAULT 0.00,
+  `total_earnings` decimal(10,2) NOT NULL,
+  `payment_method` enum('cash','bank_transfer','check') DEFAULT 'cash',
+  `payment_status` enum('pending','completed') DEFAULT 'pending',
+  `notes` text DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+
+-- --------------------------------------------------------
+-- Table: stock_movements
+-- --------------------------------------------------------
+CREATE TABLE `stock_movements` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `inventory_id` int(11) DEFAULT NULL,
+  `menu_item_id` int(11) DEFAULT NULL,
+  `movement_type` enum('in','out') NOT NULL,
+  `quantity` decimal(10,2) NOT NULL,
+  `unit_cost` decimal(10,2) NOT NULL DEFAULT 0.00,
+  `total_cost` decimal(10,2) DEFAULT 0.00,
+  `previous_stock` decimal(10,2) NOT NULL,
+  `new_stock` decimal(10,2) NOT NULL,
+  `notes` text DEFAULT NULL,
+  `created_by` int(11) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `item_type` enum('inventory','menu') DEFAULT 'inventory',
+  `unit` varchar(20) DEFAULT 'pieces',
+  `user_id` int(11) DEFAULT NULL,
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `stock_movements` VALUES
+(8,NULL,10,'in',5.00,0.00,0.00,0.00,5.00,NULL,2,'2025-10-22 17:11:57','menu','servings',2);
+
+-- --------------------------------------------------------
+-- Table: users
+-- --------------------------------------------------------
+CREATE TABLE `users` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `username` varchar(255) NOT NULL,
+  `password` varchar(255) NOT NULL,
+  `role` enum('Owner','Manager','Staff') NOT NULL,
+  `q1` varchar(255) DEFAULT NULL,
+  `q2` varchar(255) DEFAULT NULL,
+  `q3` varchar(255) DEFAULT NULL,
+  `q4` varchar(255) DEFAULT NULL,
+  `q5` varchar(255) DEFAULT NULL,
+  `token` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`)
+);
+INSERT INTO `users` VALUES (2,'qwe','qwe','Owner','qwe','qwe','qwe','qwe','qwe','qwe','2025-10-22 08:33:37');
