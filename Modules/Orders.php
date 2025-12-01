@@ -1,5 +1,5 @@
 <?php
-// order.php - ADJUSTED BIGGER VERSION WITH PAYMENT HISTORY
+// order.php - ADJUSTED BIGGER VERSION WITH PAYMENT HISTORY AND PDF RECEIPTS
 session_start();
 require '../Project/dbcon.php';
 if (!isset($_SESSION['user_id'])) {
@@ -11,8 +11,11 @@ if (!isset($_SESSION['user_id'])) {
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,tabke initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Century Rocks Restaurant | Place Order</title>
+<!-- Include jsPDF library for PDF generation -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
 <style>
 :root {
     --gold: #d4af37;
@@ -295,6 +298,117 @@ input, select {
     border-radius: 8px;
 }
 
+/* Receipt Modal Styles */
+.receipt-modal {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.8);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 2000;
+    padding: 20px;
+}
+
+.receipt-modal-content {
+    background: #fff;
+    padding: 0;
+    border-radius: 8px;
+    width: 100%;
+    max-width: 800px;
+    max-height: 90vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+
+.receipt-header {
+    background: var(--gold);
+    color: #000;
+    padding: 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.receipt-body {
+    padding: 30px;
+    color: #333;
+    overflow-y: auto;
+    flex: 1;
+}
+
+.receipt-footer {
+    padding: 20px;
+    background: #f5f5f5;
+    border-top: 2px solid #ddd;
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+}
+
+.receipt-content {
+    font-family: 'Courier New', monospace;
+    line-height: 1.6;
+}
+
+.receipt-title {
+    text-align: center;
+    font-size: 24px;
+    font-weight: bold;
+    margin-bottom: 20px;
+    color: var(--gold);
+}
+
+.receipt-details {
+    margin: 20px 0;
+}
+
+.receipt-items {
+    margin: 25px 0;
+}
+
+.receipt-item-row {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px dashed #ddd;
+}
+
+.receipt-total {
+    margin-top: 25px;
+    padding-top: 15px;
+    border-top: 2px solid #333;
+    font-weight: bold;
+    font-size: 18px;
+}
+
+.receipt-amount {
+    text-align: right;
+    font-weight: bold;
+}
+
+.receipt-change {
+    color: var(--success);
+    font-weight: bold;
+}
+
+.receipt-warning {
+    color: var(--danger);
+    font-weight: bold;
+}
+
+/* PDF specific styles */
+.receipt-pdf {
+    width: 100%;
+    height: 100%;
+    border: none;
+}
+
 @media (max-width: 1200px) {
     .main-content {
         margin-left: 0;
@@ -330,6 +444,11 @@ input, select {
     
     .table th, .table td {
         padding: 10px 8px;
+    }
+    
+    .receipt-modal-content {
+        width: 95%;
+        max-height: 80vh;
     }
 }
 
@@ -639,11 +758,31 @@ input, select {
     </div>
 </div>
 
+<!-- Receipt Modal -->
+<div id="receiptModal" class="receipt-modal" aria-hidden="true">
+    <div class="receipt-modal-content">
+        <div class="receipt-header">
+            <h2 style="margin: 0;">🧾 Order Receipt</h2>
+            <button class="btn-danger" onclick="closeReceiptModal()" title="Close">✖ Close</button>
+        </div>
+        <div class="receipt-body">
+            <div id="receiptContent">
+                <!-- Receipt will be dynamically inserted here -->
+            </div>
+        </div>
+        <div class="receipt-footer">
+            <button id="downloadPdfBtn" class="btn-gold">📄 Download as PDF</button>
+            <button class="btn-info" onclick="printReceipt()">🖨️ Print Receipt</button>
+        </div>
+    </div>
+</div>
+
 <script>
 // Global variables
 let menuItems = [];
 let allOrders = [];
 let currentDateFilter = 'all';
+let currentOrderForReceipt = null;
 
 // Load menu items
 function loadMenu() {
@@ -1090,6 +1229,8 @@ function displayOrdersTable(orders) {
                         <button class="btn-success" onclick='updatePaymentStatus(${order.id}, "completed")' title="Mark as Completed">✅</button>
                         <button class="btn-warning" onclick='updatePaymentStatus(${order.id}, "pending")' title="Mark as Pending">🟡</button>
                         <button class="btn-danger" onclick='updatePaymentStatus(${order.id}, "canceled")' title="Mark as Canceled">❌</button>
+                        <button class="btn-info" onclick='showReceipt(${order.id})' title="Show Receipt">🧾 View</button>
+                        <button class="btn-gold" onclick='downloadReceiptAsPDF(${order.id})' title="Download PDF">📄 PDF</button>
                     </div>
                 </td>
             </tr>`;
@@ -1144,6 +1285,205 @@ function updatePaymentStatus(orderId, newStatus) {
             alert('❌ Error updating order status: ' + error.message);
         });
     }
+}
+
+// Receipt Functions
+async function showReceipt(orderId) {
+    try {
+        const order = allOrders.find(o => o.id == orderId);
+        if (!order) {
+            alert('Order not found');
+            return;
+        }
+        
+        currentOrderForReceipt = order;
+        
+        // Parse order details
+        let items = [];
+        let itemsHtml = '';
+        try {
+            items = JSON.parse(order.details);
+            itemsHtml = items.map(item => `
+                <div class="receipt-item-row">
+                    <div>${item.menu_name} x${item.quantity}</div>
+                    <div>₱${(item.price * item.quantity).toFixed(2)}</div>
+                </div>
+            `).join('');
+        } catch(e) {
+            itemsHtml = '<div class="receipt-item-row"><div>Error loading items</div><div>-</div></div>';
+        }
+        
+        const totalAmount = parseFloat(order.total) || 0;
+        const amountPaid = parseFloat(order.amount_paid) || 0;
+        const changeAmount = parseFloat(order.change_amount) || 0;
+        const changeClass = changeAmount >= 0 ? 'receipt-change' : 'receipt-warning';
+        const changeDisplay = changeAmount >= 0 ? `₱${changeAmount.toFixed(2)}` : `-₱${Math.abs(changeAmount).toFixed(2)}`;
+        
+        const receiptHtml = `
+            <div class="receipt-content">
+                <div class="receipt-title">Century Rocks Restaurant</div>
+                <div style="text-align: center; margin-bottom: 20px;">
+                    <p>Order Receipt</p>
+                </div>
+                
+                <div class="receipt-details">
+                    <p><strong>Order ID:</strong> #${order.id}</p>
+                    <p><strong>Date:</strong> ${order.order_date}</p>
+                    <p><strong>Status:</strong> <span class="status-badge status-${order.payment_status}">${order.payment_status.toUpperCase()}</span></p>
+                    <p><strong>Payment Method:</strong> ${order.payment_method.toUpperCase()}</p>
+                </div>
+                
+                <div class="receipt-items">
+                    <h4 style="border-bottom: 1px solid #333; padding-bottom: 5px;">Order Items</h4>
+                    ${itemsHtml}
+                </div>
+                
+                <div class="receipt-total">
+                    <div class="receipt-item-row">
+                        <div><strong>Total Amount:</strong></div>
+                        <div><strong>₱${totalAmount.toFixed(2)}</strong></div>
+                    </div>
+                    <div class="receipt-item-row">
+                        <div>Amount Paid:</div>
+                        <div class="receipt-amount">₱${amountPaid.toFixed(2)}</div>
+                    </div>
+                    <div class="receipt-item-row">
+                        <div>Change:</div>
+                        <div class="${changeClass}">${changeDisplay}</div>
+                    </div>
+                </div>
+                
+                <div style="text-align: center; margin-top: 30px; padding-top: 20px; border-top: 1px dashed #ddd;">
+                    <p>Thank you for your order!</p>
+                    <p><small>For inquiries, contact us at: contact@centuryrocks.com</small></p>
+                </div>
+            </div>
+        `;
+        
+        document.getElementById('receiptContent').innerHTML = receiptHtml;
+        document.getElementById('receiptModal').style.display = 'flex';
+        
+        // Set up PDF download button
+        document.getElementById('downloadPdfBtn').onclick = () => downloadReceiptAsPDF(orderId);
+        
+    } catch (error) {
+        console.error('Error showing receipt:', error);
+        alert('Error displaying receipt: ' + error.message);
+    }
+}
+
+function downloadReceiptAsPDF(orderId) {
+    const order = allOrders.find(o => o.id == orderId);
+    if (!order) {
+        alert('Order not found');
+        return;
+    }
+    
+    try {
+        const { jsPDF } = window.jspdf;
+        const doc = new jsPDF();
+        
+        // Parse order details
+        let items = [];
+        try {
+            items = JSON.parse(order.details);
+        } catch(e) {
+            items = [];
+        }
+        
+        const totalAmount = parseFloat(order.total) || 0;
+        const amountPaid = parseFloat(order.amount_paid) || 0;
+        const changeAmount = parseFloat(order.change_amount) || 0;
+        
+        // Add header
+        doc.setFontSize(20);
+        doc.setTextColor(212, 175, 55); // Gold color
+        doc.text("Century Rocks Restaurant", 105, 20, { align: 'center' });
+        
+        doc.setFontSize(12);
+        doc.setTextColor(0, 0, 0);
+        doc.text("Order Receipt", 105, 30, { align: 'center' });
+        
+        // Add order details
+        doc.setFontSize(10);
+        doc.text(`Order ID: #${order.id}`, 20, 45);
+        doc.text(`Date: ${order.order_date}`, 20, 52);
+        doc.text(`Status: ${order.payment_status.toUpperCase()}`, 20, 59);
+        doc.text(`Payment Method: ${order.payment_method.toUpperCase()}`, 20, 66);
+        
+        // Add items table
+        doc.setFontSize(12);
+        doc.text("Order Items", 20, 80);
+        
+        doc.autoTable({
+            startY: 85,
+            head: [['Item', 'Qty', 'Price', 'Total']],
+            body: items.map(item => [
+                item.menu_name,
+                item.quantity,
+                `₱${parseFloat(item.price).toFixed(2)}`,
+                `₱${(item.price * item.quantity).toFixed(2)}`
+            ]),
+            theme: 'striped',
+            headStyles: { fillColor: [212, 175, 55] },
+            margin: { left: 20, right: 20 }
+        });
+        
+        // Add totals
+        const finalY = doc.lastAutoTable.finalY + 10;
+        doc.setFontSize(11);
+        doc.text(`Total Amount: ₱${totalAmount.toFixed(2)}`, 140, finalY, { align: 'right' });
+        doc.text(`Amount Paid: ₱${amountPaid.toFixed(2)}`, 140, finalY + 7, { align: 'right' });
+        doc.text(`Change: ${changeAmount >= 0 ? '₱' + changeAmount.toFixed(2) : '-₱' + Math.abs(changeAmount).toFixed(2)}`, 
+                 140, finalY + 14, { align: 'right' });
+        
+        // Add footer
+        doc.setFontSize(10);
+        doc.text("Thank you for your order!", 105, finalY + 30, { align: 'center' });
+        doc.text("For inquiries, contact: contact@centuryrocks.com", 105, finalY + 37, { align: 'center' });
+        
+        // Save the PDF
+        doc.save(`receipt_order_${orderId}.pdf`);
+        
+    } catch (error) {
+        console.error('Error generating PDF:', error);
+        alert('Error generating PDF receipt. Please try again.');
+    }
+}
+
+function printReceipt() {
+    const receiptContent = document.getElementById('receiptContent').innerHTML;
+    const printWindow = window.open('', '_blank');
+    printWindow.document.write(`
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Order Receipt</title>
+            <style>
+                body { font-family: Arial, sans-serif; margin: 20px; }
+                .receipt-title { text-align: center; font-size: 24px; font-weight: bold; margin-bottom: 20px; }
+                .receipt-item-row { display: flex; justify-content: space-between; margin-bottom: 5px; }
+                .receipt-total { margin-top: 20px; padding-top: 10px; border-top: 2px solid #000; }
+                @media print {
+                    body { margin: 0; padding: 10px; }
+                    button { display: none; }
+                }
+            </style>
+        </head>
+        <body>
+            ${receiptContent}
+            <script>
+                window.onload = function() { window.print(); window.close(); }
+            <\/script>
+        </body>
+        </html>
+    `);
+    printWindow.document.close();
+}
+
+function closeReceiptModal() {
+    document.getElementById('receiptModal').style.display = 'none';
+    currentOrderForReceipt = null;
 }
 
 // Form submission
